@@ -222,7 +222,9 @@ const store = {
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
 };
 let state = Object.assign({marks:{}, cur:0, filter:'alle', types:{OP:true, ED:true, IN:true}, video:true, rep:true, nee:true, shuffle:false}, store.get(STATE_KEY, {}));
-state.video = true; state.rep = true; if (state.types.EX === undefined) state.types.EX = true;
+state.video = true; state.rep = true;
+if (!Array.isArray(state.filters)) state.filters = state.filter && state.filter !== 'alle' ? [state.filter] : [];
+delete state.filter; if (state.types.EX === undefined) state.types.EX = true;
 const EXTRA = new Set(WATCHLIST.flatMap(w => w.x || []));
 let tracks = [], spSet = new Set(), ytSet = new Set();
 const audio = $('audio'), video = $('video');
@@ -232,7 +234,17 @@ const fmt = s => isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const songKey = t => (t.song + '|' + t.artist).toLowerCase().replace(/\s+/g, ' ').trim();
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2400) }
-function save(){ store.set(STATE_KEY, state) }
+const idb = (() => {
+  let p = null;
+  const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('anisong', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
+  return {
+    get: k => open().then(db => new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined) })).catch(() => undefined),
+    set: (k, v) => open().then(db => new Promise(res => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = res })).catch(() => {})
+  };
+})();
+let saveTimer = 0;
+function save(){ store.set(STATE_KEY, state); clearTimeout(saveTimer); saveTimer = setTimeout(() => idb.set('state', JSON.parse(JSON.stringify(state))), 300) }
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist() } catch {}
 function copy(text, ok, fail){ (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast(ok), fail) }
 
 const SCRIPT = `(async()=>{const ids=${JSON.stringify(ALL_IDS)};const out=[];for(let i=0;i<ids.length;i+=200){const r=await fetch('/api/mal_ids_request',{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/json','X-Client-Id':'op-ed-speler'},body:JSON.stringify({mal_ids:ids.slice(i,i+200)})});if(!r.ok){console.log('Fout',r.status,await r.text());return}out.push(...await r.json());console.log(out.length+' songs')}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));a.download='anisongs.json';document.body.appendChild(a);a.click();console.log('Klaar: anisongs.json staat in je Downloads')})()`;
@@ -264,7 +276,7 @@ function useData(raw){
   const list = Array.isArray(raw) ? raw : (raw && (raw.songs || raw.data)) || [];
   const songs = list.map(compactSong).filter(Boolean);
   if (!songs.length) throw new Error('geen songs gevonden in de gegevens');
-  store.set(CACHE_KEY, {v: ALL_IDS.length, songs});
+  idb.set(CACHE_KEY, {v: ALL_IDS.length, songs}); try { localStorage.removeItem(CACHE_KEY) } catch {}
   return songs;
 }
 async function postIds(ids){
@@ -527,12 +539,13 @@ function playable(i){
   if (state.rep && (state.types.EX ? t.rep : t.repMain)) return false;
   const mk = state.marks[t.key];
   if (state.nee && mk === 'nee') return false;
-  if (state.filter === 'ja') return mk === 'ja';
-  if (state.filter === 'twijfel') return mk === 'twijfel';
-  if (state.filter === 'open') return !mk && !isPl(t);
-  if (state.filter === 'sp') return isPl(t);
-  return true;
+  return passF(t, mk);
 }
+function passF(t, mk){
+  if (!state.filters.length) return true;
+  return state.filters.some(f => f === 'open' ? !mk && !isPl(t) : f === 'sp' ? isPl(t) : mk === f);
+}
+const paintFilters = () => document.querySelectorAll('#chips [data-f]').forEach(x => x.classList.toggle('on', x.dataset.f === 'alle' ? !state.filters.length : state.filters.includes(x.dataset.f)));
 function step(from, dir){ for (let i = from + dir; i >= 0 && i < tracks.length; i += dir) if (playable(i)) return i; return -1 }
 
 function setIcons(playing){ document.querySelectorAll('.pi').forEach(s => s.innerHTML = playing ? PAUSE : PLAY) }
@@ -618,10 +631,7 @@ function render(){
     if (!state.types[t.type] || (!state.types.EX && t.extra)) return;
     if (q && !(t.groupName + ' ' + t.anime + ' ' + t.song + ' ' + t.artist).toLowerCase().includes(q)) return;
     const mk = state.marks[t.key];
-    if (state.filter === 'ja' && mk !== 'ja') return;
-    if (state.filter === 'twijfel' && mk !== 'twijfel') return;
-    if (state.filter === 'open' && (mk || isPl(t))) return;
-    if (state.filter === 'sp' && !isPl(t)) return;
+    if (!passF(t, mk)) return;
     if (!groups.has(t.group)) groups.set(t.group, []);
     groups.get(t.group).push(i);
   });
@@ -784,7 +794,7 @@ stage.addEventListener('touchend', e => {
 });
 $('chips').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.f) { state.filter = b.dataset.f; document.querySelectorAll('#chips [data-f]').forEach(x => x.classList.toggle('on', x === b)) }
+  if (b.dataset.f) { const f = b.dataset.f, i = state.filters.indexOf(f); if (f === 'alle') state.filters = []; else if (i >= 0) state.filters.splice(i, 1); else state.filters.push(f); paintFilters() }
   if (b.dataset.t) { state.types[b.dataset.t] = !state.types[b.dataset.t]; b.classList.toggle('on', state.types[b.dataset.t]) }
   save(); render();
   if (!playable(state.cur)) { const j = step(-1, 1); if (j >= 0) load(j, !audio.paused) } else highlight();
@@ -833,7 +843,7 @@ function show(songs){
   multi = new Set([...mals].filter(([, m]) => m.size > 1).map(([g]) => g));
   applyPlaylists();
   $('loading').hidden = true;
-  document.querySelectorAll('#chips [data-f]').forEach(x => x.classList.toggle('on', x.dataset.f === state.filter));
+  paintFilters();
   document.querySelectorAll('#chips [data-t]').forEach(x => x.classList.toggle('on', !!state.types[x.dataset.t]));
   render();
   const i = playable(state.cur) ? state.cur : step(-1, 1);
@@ -846,7 +856,13 @@ async function importFile(f){
 }
 async function start(force){
   $('loading').hidden = false; $('manual').hidden = true; $('loadBar').style.display = '';
-  const cached = !force && store.get(CACHE_KEY, null);
+  const saved = await idb.get('state');
+  if (saved && saved.marks) {
+    let added = 0;
+    for (const [k, v] of Object.entries(saved.marks)) if (!(k in state.marks)) { state.marks[k] = v; added++ }
+    if (added) save();
+  }
+  const cached = !force && ((await idb.get(CACHE_KEY)) || store.get(CACHE_KEY, null));
   if (cached && cached.v === ALL_IDS.length && cached.songs && cached.songs.length) return show(cached.songs);
   try { show(useData(await loadAll())) }
   catch (e) {
