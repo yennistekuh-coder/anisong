@@ -183,7 +183,7 @@ textarea{width:100%;margin-top:8px;background:#000;color:#cfcfd6;border:1px soli
       <button class="more" id="moreBtn" aria-label="Meer"><svg viewBox="0 0 24 24"><path d="M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
     </div>
     <div class="chips" id="chips">
-      <button data-f="alle" class="on">Alles</button><button data-f="open">Nog kiezen</button><button data-f="ja">Ja</button><button data-f="twijfel">Twijfel</button><button data-f="sp">In playlist</button>
+      <button data-f="alle" class="on">Alles</button><button data-f="open">Nog kiezen</button><button data-f="ja">Ja</button><button data-f="twijfel">Twijfel</button><button data-f="nee">Nee</button><button data-f="sp">In playlist</button>
       <span class="sep"></span>
       <button data-t="OP" class="on">OP</button><button data-t="ED" class="on">ED</button><button data-t="IN" class="on">Insert</button><button data-t="EX" class="on">Extra</button>
     </div>
@@ -197,6 +197,7 @@ textarea{width:100%;margin-top:8px;background:#000;color:#cfcfd6;border:1px soli
       <p class="note" id="spInfo"></p>
       <h3>Songs</h3>
       <div class="btns"><button class="btn" id="reload">Opnieuw ophalen</button></div>
+      <p class="note">Versie 3 december, 13:10</p>
     </div>
 
     <p class="stats" id="stats"></p>
@@ -538,7 +539,7 @@ function playable(i){
   if (!state.types.EX && t.extra) return false;
   if (state.rep && (state.types.EX ? t.rep : t.repMain)) return false;
   const mk = state.marks[t.key];
-  if (state.nee && mk === 'nee') return false;
+  if (state.nee && mk === 'nee' && !state.filters.includes('nee')) return false;
   return passF(t, mk);
 }
 function passF(t, mk){
