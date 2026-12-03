@@ -659,7 +659,11 @@ audio.addEventListener('timeupdate', () => {
   if (isFs() && !scrubbing) { $('ovFill').style.width = pct; $('ovCur').textContent = fmt(audio.currentTime); $('ovDur').textContent = fmt(audio.duration) }
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && audio.duration && Date.now() - posAt > 1000) { posAt = Date.now(); try { navigator.mediaSession.setPositionState({duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration)}) } catch {} }
 });
-audio.addEventListener('ended', next);
+audio.addEventListener('ended', () => {
+  const t = tracks[state.cur];
+  if (t && !state.marks[t.key] && !isPl(t)) { state.marks[t.key] = 'nee'; save(); paintMarks(); render(); toast('Geen keuze gemaakt, dus Nee') }
+  next();
+});
 audio.addEventListener('play', () => { setIcons(true); syncVideo(true); if (isFs()) showUi() });
 audio.addEventListener('pause', () => { setIcons(false); video.pause(); if (isFs()) showUi() });
 audio.addEventListener('seeked', () => syncVideo(true));
