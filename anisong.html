@@ -32,8 +32,12 @@ svg{width:22px;height:22px;fill:currentColor;display:block}
 .bar.drag{height:8px}.bar.drag i b{transform:scale(1)}
 @media(hover:hover){.bar:hover i b{transform:scale(1)}}
 .times{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);padding:6px 16px 0;font-variant-numeric:tabular-nums}
-.info{padding:8px 16px 6px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center}
-.shuf{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#6c6c75}
+.info{padding:8px 16px 6px;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px;align-items:center}
+.shuf{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#6c6c75;position:relative}
+.shuf.on:after{content:"";position:absolute;bottom:3px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--acc)}
+.shuf .one{display:none;position:absolute;top:8px;right:6px;font-size:9px;font-weight:900;color:var(--acc)}
+.shuf.one .one{display:block}
+.pb{margin-left:6px}
 .shuf svg{width:24px;height:24px}
 .shuf.on{color:var(--acc)}
 .tag{font-size:11px;font-weight:800;color:var(--acc);text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -152,6 +156,7 @@ textarea{width:100%;margin-top:8px;background:#000;color:#cfcfd6;border:1px soli
     <div class="info">
       <div><div class="tag" id="tag">Laden…</div><div class="title" id="title">&nbsp;</div><div class="artist" id="artist">&nbsp;</div></div>
       <button class="shuf" id="shuf" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg></button>
+      <button class="shuf" id="rep" aria-label="Herhalen"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg><span class="one">1</span></button>
       <button class="pb" id="play" aria-label="Afspelen"><svg viewBox="0 0 24 24" class="pi"><path d="M8 5v14l11-7z"/></svg></button>
     </div>
     <div class="ctl">
@@ -196,8 +201,9 @@ textarea{width:100%;margin-top:8px;background:#000;color:#cfcfd6;border:1px soli
       <h3>Playlists</h3>
       <p class="note" id="spInfo"></p>
       <h3>Songs</h3>
-      <div class="btns"><button class="btn" id="reload">Opnieuw ophalen</button></div>
-      <p class="note">Versie 3 december, 13:10</p>
+      <div class="btns"><button class="btn" id="reload">Opnieuw ophalen</button><button class="btn" id="backup">Back-up downloaden</button></div>
+      <p class="note" id="srcInfo"></p>
+      <p class="note">Versie 8 december, 21:20</p>
     </div>
 
     <p class="stats" id="stats"></p>
@@ -222,7 +228,7 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d } catch { return d } },
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
 };
-let state = Object.assign({marks:{}, cur:0, filter:'alle', types:{OP:true, ED:true, IN:true}, video:true, rep:true, nee:true, shuffle:false}, store.get(STATE_KEY, {}));
+let state = Object.assign({marks:{}, cur:0, filter:'alle', types:{OP:true, ED:true, IN:true}, video:true, rep:true, nee:true, shuffle:false, repeat:'off'}, store.get(STATE_KEY, {}));
 state.video = true; state.rep = true;
 if (!Array.isArray(state.filters)) state.filters = state.filter && state.filter !== 'alle' ? [state.filter] : [];
 delete state.filter; if (state.types.EX === undefined) state.types.EX = true;
@@ -277,7 +283,7 @@ function useData(raw){
   const list = Array.isArray(raw) ? raw : (raw && (raw.songs || raw.data)) || [];
   const songs = list.map(compactSong).filter(Boolean);
   if (!songs.length) throw new Error('geen songs gevonden in de gegevens');
-  idb.set(CACHE_KEY, {v: ALL_IDS.length, songs}); try { localStorage.removeItem(CACHE_KEY) } catch {}
+  idb.set(CACHE_KEY, {v: ALL_IDS.length, at: Date.now(), songs}); try { localStorage.removeItem(CACHE_KEY) } catch {}
   return songs;
 }
 async function postIds(ids){
@@ -590,30 +596,33 @@ function updatePos(){
 let hist = [], heard = new Set();
 const query = () => $('q').value.trim().toLowerCase();
 const inQuery = (i, q) => (tracks[i].groupName + ' ' + tracks[i].anime + ' ' + tracks[i].song + ' ' + tracks[i].artist).toLowerCase().includes(q);
+function go(j){ if (j !== state.cur) { hist.push(state.cur); if (hist.length > 300) hist.shift() } load(j, true) }
 function next(){
-  const q = query();
+  const q = query(), loop = state.repeat === 'all' && q;
+  let j = -1;
   if (state.shuffle) {
     const pick = f => { const pool = []; for (let i = 0; i < tracks.length; i++) if (i !== state.cur && playable(i) && !heard.has(i) && f(i)) pool.push(i); return pool };
     let pool = q ? pick(i => inQuery(i, q)) : [];
+    if (!pool.length && loop) { heard.clear(); pool = pick(i => inQuery(i, q)); if (!pool.length && playable(state.cur)) pool = [state.cur] }
     if (!pool.length) pool = pick(() => true);
     if (!pool.length) { heard.clear(); pool = pick(() => true) }
     if (!pool.length) return;
-    hist.push(state.cur); heard.add(state.cur);
-    const j = pool[Math.floor(Math.random() * pool.length)]; heard.add(j); return load(j, true);
+    heard.add(state.cur); j = pool[Math.floor(Math.random() * pool.length)]; heard.add(j);
+  } else {
+    if (q) for (let i = state.cur + 1; i < tracks.length; i++) if (playable(i) && inQuery(i, q)) { j = i; break }
+    if (j < 0 && loop) for (let i = 0; i <= state.cur; i++) if (playable(i) && inQuery(i, q)) { j = i; break }
+    if (j < 0) { j = step(state.cur, 1); if (j < 0) j = step(-1, 1) }
   }
-  if (q) for (let i = state.cur + 1; i < tracks.length; i++) if (playable(i) && inQuery(i, q)) return load(i, true);
-  const j = step(state.cur, 1);
-  if (j >= 0) return load(j, true);
-  const k = step(-1, 1); if (k >= 0 && k !== state.cur) load(k, true);
+  if (j >= 0) go(j);
 }
 function prev(){
-  if (audio.currentTime > 4) { audio.currentTime = 0; return }
-  if (state.shuffle) { while (hist.length) { const j = hist.pop(); if (playable(j)) return load(j, true) } }
+  while (hist.length) { const j = hist.pop(); if (j !== state.cur && tracks[j]) return load(j, true) }
   const q = query();
   if (q) for (let i = state.cur - 1; i >= 0; i--) if (playable(i) && inQuery(i, q)) return load(i, true);
   const j = step(state.cur, -1); if (j >= 0) load(j, true);
 }
-function setShuffle(on){ state.shuffle = on; save(); $('shuf').classList.toggle('on', on); hist = []; heard.clear() }
+function setRepeat(m){ state.repeat = m; save(); $('rep').classList.toggle('on', m !== 'off'); $('rep').classList.toggle('one', m === 'one') }
+function setShuffle(on){ state.shuffle = on; save(); $('shuf').classList.toggle('on', on); heard.clear() }
 function toggle(){ if (!tracks.length) return; if (audio.paused) audio.play().catch(() => toast('Tik nog een keer op play')); else audio.pause() }
 function mark(m){
   const t = tracks[state.cur]; if (!t) return;
@@ -671,6 +680,7 @@ audio.addEventListener('timeupdate', () => {
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && audio.duration && Date.now() - posAt > 1000) { posAt = Date.now(); try { navigator.mediaSession.setPositionState({duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration)}) } catch {} }
 });
 audio.addEventListener('ended', () => {
+  if (state.repeat === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); return }
   const t = tracks[state.cur];
   if (t && !state.marks[t.key] && !isPl(t)) { state.marks[t.key] = 'nee'; save(); paintMarks(); render(); toast('Geen keuze gemaakt, dus Nee') }
   next();
@@ -697,7 +707,7 @@ document.addEventListener('visibilitychange', () => syncVideo(true));
 
 $('play').onclick = toggle; $('miniPlay').onclick = toggle; $('next').onclick = next; $('prev').onclick = prev;
 document.querySelector('.ctl').addEventListener('click', e => { const b = e.target.closest('.m'); if (b) mark(b.dataset.m) });
-$('groups').onclick = e => { const r = e.target.closest('.row'); if (r) load(Number(r.dataset.i), true) };
+$('groups').onclick = e => { const r = e.target.closest('.row'); if (r) go(Number(r.dataset.i)) };
 $('q').oninput = () => render();
 $('mini').onclick = e => { if (!e.target.closest('#miniPlay')) window.scrollTo({top:0, behavior:'smooth'}) };
 const stage = $('stage');
@@ -741,6 +751,8 @@ $('ovPlay').onclick = e => { e.stopPropagation(); toggle(); showUi() };
 $('ovBack').onclick = e => { e.stopPropagation(); seekBy(-10, 'l'); showUi() };
 $('ovFwd').onclick = e => { e.stopPropagation(); seekBy(10, 'r'); showUi() };
 $('shuf').onclick = () => { setShuffle(!state.shuffle); toast(state.shuffle ? 'Shuffle aan' : 'Shuffle uit') };
+$('rep').onclick = () => { const m = {off: 'all', all: 'one', one: 'off'}[state.repeat] || 'all'; setRepeat(m); toast(m === 'one' ? 'Herhalen: deze song' : m === 'all' ? (query() ? 'Herhalen: je zoekresultaten' : 'Herhalen aan') : 'Herhalen uit') };
+setRepeat(state.repeat || 'off');
 $('shuf').classList.toggle('on', !!state.shuffle);
 stage.addEventListener('mousemove', () => { if (Date.now() - lastTouch > 800) showUi() });
 stage.addEventListener('mouseleave', () => { if (!isFs() && Date.now() - lastTouch > 800 && !audio.paused) hideUi() });
@@ -815,6 +827,13 @@ $('copyJa').onclick = () => {
   copy(lines.join('\n').trim() || 'Nog geen Ja-songs', 'Ja-lijst gekopieerd', () => toast('Kopiëren lukte niet'));
 };
 $('reload').onclick = () => start(true);
+$('backup').onclick = () => {
+  if (!loaded.songs.length) return toast('Nog geen songs geladen');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({v: ALL_IDS.length, at: loaded.at || Date.now(), songs: loaded.songs})], {type: 'application/json'}));
+  a.download = 'songs.json'; document.body.appendChild(a); a.click(); a.remove();
+  toast('songs.json gedownload');
+};
 $('copyScript').onclick = () => copy(SCRIPT, 'Script gekopieerd', () => { $('scriptBox').focus(); $('scriptBox').select(); toast('Selecteer de tekst en kopieer met Ctrl+C') });
 $('songFile').onchange = e => importFile(e.target.files[0]);
 document.addEventListener('dragover', e => e.preventDefault());
@@ -827,6 +846,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'f') toggleFs();
   else if (e.key === 'j') seekBy(-10, 'l'); else if (e.key === 'l') seekBy(10, 'r'); else if (e.key === 'k') toggle();
   else if (e.key === 's') $('shuf').click();
+  else if (e.key === 'r') $('rep').click();
 });
 if ('mediaSession' in navigator) {
   navigator.mediaSession.setActionHandler('nexttrack', next);
@@ -838,7 +858,11 @@ if ('mediaSession' in navigator) {
 const io = new IntersectionObserver(([en]) => { playerVisible = en.isIntersecting; $('mini').classList.toggle('show', !playerVisible && tracks.length > 0) });
 io.observe($('player'));
 
-function show(songs){
+let loaded = {songs: [], src: '', at: 0};
+function show(songs, src, at){
+  loaded = {songs, src: src || '', at: at || 0};
+  const when = at ? new Date(at).toLocaleDateString('nl-NL', {day: 'numeric', month: 'long'}) : '';
+  $('srcInfo').textContent = {api: 'Songs net opgehaald bij AnisongDB', cache: 'Songs uit je opgeslagen lijst' + (when ? ' van ' + when : ''), backup: 'AnisongDB onbereikbaar: songs uit je back-up' + (when ? ' van ' + when : '')}[src] || '';
   tracks = buildTracks(songs);
   const mals = new Map(); for (const t of tracks) { if (!mals.has(t.group)) mals.set(t.group, new Set()); mals.get(t.group).add(t.mal) }
   multi = new Set([...mals].filter(([, m]) => m.size > 1).map(([g]) => g));
@@ -863,10 +887,14 @@ async function start(force){
     for (const [k, v] of Object.entries(saved.marks)) if (!(k in state.marks)) { state.marks[k] = v; added++ }
     if (added) save();
   }
-  const cached = !force && ((await idb.get(CACHE_KEY)) || store.get(CACHE_KEY, null));
-  if (cached && cached.v === ALL_IDS.length && cached.songs && cached.songs.length) return show(cached.songs);
-  try { show(useData(await loadAll())) }
+  const cached = (await idb.get(CACHE_KEY)) || store.get(CACHE_KEY, null);
+  const ok = c => c && Array.isArray(c.songs) && c.songs.length;
+  if (!force && ok(cached) && cached.v === ALL_IDS.length) return show(cached.songs, 'cache', cached.at);
+  try { show(useData(await loadAll()), 'api', Date.now()) }
   catch (e) {
+    const snap = await fetch('songs.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
+    const best = [snap, cached].filter(ok).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+    if (best) { show(best.songs, best === snap ? 'backup' : 'cache', best.at); toast('AnisongDB is onbereikbaar, je back-up wordt gebruikt'); return }
     $('loadText').innerHTML = '<span class="err">Direct ophalen bij AnisongDB lukte niet (' + esc(e.message) + ').</span> Doe het dan via hun eigen site:';
     $('loadBar').style.display = 'none'; $('manual').hidden = false; $('scriptBox').value = SCRIPT;
   }
