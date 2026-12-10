@@ -203,7 +203,7 @@ textarea{width:100%;margin-top:8px;background:#000;color:#cfcfd6;border:1px soli
       <h3>Songs</h3>
       <div class="btns"><button class="btn" id="reload">Opnieuw ophalen</button><button class="btn" id="backup">Back-up downloaden</button></div>
       <p class="note" id="srcInfo"></p>
-      <p class="note">Versie 8 december, 21:20</p>
+      <p class="note">Versie 10 december, 11:30</p>
     </div>
 
     <p class="stats" id="stats"></p>
@@ -667,8 +667,6 @@ function highlight(){
   const r = document.querySelector(`.row[data-i="${state.cur}"]`);
   if (!r) return;
   r.classList.add('cur');
-  const wide = matchMedia('(min-width:900px)').matches;
-  if (wide || !playerVisible) r.scrollIntoView({block:'center', behavior:'smooth'});
 }
 
 let posAt = 0;
@@ -853,7 +851,7 @@ if ('mediaSession' in navigator) {
   navigator.mediaSession.setActionHandler('previoustrack', prev);
   navigator.mediaSession.setActionHandler('play', () => audio.play());
   navigator.mediaSession.setActionHandler('pause', () => audio.pause());
-  for (const [k, f] of [['seekto', d => { audio.currentTime = d.seekTime }], ['seekbackward', () => seekBy(-10, 'l')], ['seekforward', () => seekBy(10, 'r')]]) try { navigator.mediaSession.setActionHandler(k, f) } catch {}
+  for (const [k, f] of [['seekto', d => { audio.currentTime = d.seekTime }], ['seekbackward', null], ['seekforward', null]]) try { navigator.mediaSession.setActionHandler(k, f) } catch {}
 }
 const io = new IntersectionObserver(([en]) => { playerVisible = en.isIntersecting; $('mini').classList.toggle('show', !playerVisible && tracks.length > 0) });
 io.observe($('player'));
