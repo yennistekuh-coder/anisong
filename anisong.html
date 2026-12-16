@@ -203,7 +203,7 @@ textarea{width:100%;margin-top:8px;background:#000;color:#cfcfd6;border:1px soli
       <h3>Songs</h3>
       <div class="btns"><button class="btn" id="reload">Opnieuw ophalen</button><button class="btn" id="backup">Back-up downloaden</button></div>
       <p class="note" id="srcInfo"></p>
-      <p class="note">Versie 10 december, 11:30</p>
+      <p class="note">Versie 16 december, 14:45</p>
     </div>
 
     <p class="stats" id="stats"></p>
@@ -538,19 +538,21 @@ function applyPlaylists(){
 const isPl = t => spSet.has(t.key) || ytSet.has(t.key);
 const badge = t => spSet.has(t.key) ? '<span class="sp">Leven</span>' : ytSet.has(t.key) ? '<span class="yt">YT</span>' : '<span></span>';
 
-function playable(i){
+const view = () => ({filters: [...state.filters], types: {...state.types}, q: query()});
+function setCtx(){ state.ctx = view(); heard.clear(); save() }
+function playable(i, c = state.ctx){
   const t = tracks[i];
   if (!t) return false;
-  if (!state.types[t.type]) return false;
-  if (!state.types.EX && t.extra) return false;
-  if (state.rep && (state.types.EX ? t.rep : t.repMain)) return false;
+  if (!c.types[t.type]) return false;
+  if (!c.types.EX && t.extra) return false;
+  if (state.rep && (c.types.EX ? t.rep : t.repMain)) return false;
   const mk = state.marks[t.key];
-  if (state.nee && mk === 'nee' && !state.filters.includes('nee')) return false;
-  return passF(t, mk);
+  if (state.nee && mk === 'nee' && !c.filters.includes('nee')) return false;
+  return passF(t, mk, c.filters);
 }
-function passF(t, mk){
-  if (!state.filters.length) return true;
-  return state.filters.some(f => f === 'open' ? !mk && !isPl(t) : f === 'sp' ? isPl(t) : mk === f);
+function passF(t, mk, filters = state.filters){
+  if (!filters.length) return true;
+  return filters.some(f => f === 'open' ? !mk && !isPl(t) : f === 'sp' ? isPl(t) : mk === f);
 }
 const paintFilters = () => document.querySelectorAll('#chips [data-f]').forEach(x => x.classList.toggle('on', x.dataset.f === 'alle' ? !state.filters.length : state.filters.includes(x.dataset.f)));
 function step(from, dir){ for (let i = from + dir; i >= 0 && i < tracks.length; i += dir) if (playable(i)) return i; return -1 }
@@ -593,12 +595,13 @@ function updatePos(){
   for (let j = 0; j < tracks.length; j++) if (playable(j)) { n++; if (j <= state.cur) pos++ }
   $('tPos').textContent = n ? pos + ' / ' + n : '–';
 }
-let hist = [], heard = new Set();
-const query = () => $('q').value.trim().toLowerCase();
+let hist = [], fwd = [], heard = new Set();
+const query = () => ($('q') ? $('q').value : '').trim().toLowerCase();
 const inQuery = (i, q) => (tracks[i].groupName + ' ' + tracks[i].anime + ' ' + tracks[i].song + ' ' + tracks[i].artist).toLowerCase().includes(q);
-function go(j){ if (j !== state.cur) { hist.push(state.cur); if (hist.length > 300) hist.shift() } load(j, true) }
+function go(j, fresh){ if (fresh) { fwd = []; setCtx() } if (j !== state.cur) { hist.push(state.cur); if (hist.length > 300) hist.shift() } load(j, true) }
 function next(){
-  const q = query(), loop = state.repeat === 'all' && q;
+  while (fwd.length) { const f = fwd.pop(); if (tracks[f] && !(state.nee && state.marks[tracks[f].key] === 'nee')) { hist.push(state.cur); return load(f, true) } }
+  const q = state.ctx.q, loop = state.repeat === 'all' && q;
   let j = -1;
   if (state.shuffle) {
     const pick = f => { const pool = []; for (let i = 0; i < tracks.length; i++) if (i !== state.cur && playable(i) && !heard.has(i) && f(i)) pool.push(i); return pool };
@@ -616,8 +619,8 @@ function next(){
   if (j >= 0) go(j);
 }
 function prev(){
-  while (hist.length) { const j = hist.pop(); if (j !== state.cur && tracks[j]) return load(j, true) }
-  const q = query();
+  while (hist.length) { const j = hist.pop(); if (j !== state.cur && tracks[j]) { fwd.push(state.cur); return load(j, true) } }
+  const q = state.ctx.q;
   if (q) for (let i = state.cur - 1; i >= 0; i--) if (playable(i) && inQuery(i, q)) return load(i, true);
   const j = step(state.cur, -1); if (j >= 0) load(j, true);
 }
@@ -705,7 +708,7 @@ document.addEventListener('visibilitychange', () => syncVideo(true));
 
 $('play').onclick = toggle; $('miniPlay').onclick = toggle; $('next').onclick = next; $('prev').onclick = prev;
 document.querySelector('.ctl').addEventListener('click', e => { const b = e.target.closest('.m'); if (b) mark(b.dataset.m) });
-$('groups').onclick = e => { const r = e.target.closest('.row'); if (r) go(Number(r.dataset.i)) };
+$('groups').onclick = e => { const r = e.target.closest('.row'); if (r) go(Number(r.dataset.i), true) };
 $('q').oninput = () => render();
 $('mini').onclick = e => { if (!e.target.closest('#miniPlay')) window.scrollTo({top:0, behavior:'smooth'}) };
 const stage = $('stage');
@@ -749,7 +752,7 @@ $('ovPlay').onclick = e => { e.stopPropagation(); toggle(); showUi() };
 $('ovBack').onclick = e => { e.stopPropagation(); seekBy(-10, 'l'); showUi() };
 $('ovFwd').onclick = e => { e.stopPropagation(); seekBy(10, 'r'); showUi() };
 $('shuf').onclick = () => { setShuffle(!state.shuffle); toast(state.shuffle ? 'Shuffle aan' : 'Shuffle uit') };
-$('rep').onclick = () => { const m = {off: 'all', all: 'one', one: 'off'}[state.repeat] || 'all'; setRepeat(m); toast(m === 'one' ? 'Herhalen: deze song' : m === 'all' ? (query() ? 'Herhalen: je zoekresultaten' : 'Herhalen aan') : 'Herhalen uit') };
+$('rep').onclick = () => { const m = {off: 'all', all: 'one', one: 'off'}[state.repeat] || 'all'; setRepeat(m); toast(m === 'one' ? 'Herhalen: deze song' : m === 'all' ? (state.ctx && state.ctx.q ? 'Herhalen: je zoekresultaten' : 'Herhalen aan') : 'Herhalen uit') };
 setRepeat(state.repeat || 'off');
 $('shuf').classList.toggle('on', !!state.shuffle);
 stage.addEventListener('mousemove', () => { if (Date.now() - lastTouch > 800) showUi() });
@@ -807,8 +810,7 @@ $('chips').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.f) { const f = b.dataset.f, i = state.filters.indexOf(f); if (f === 'alle') state.filters = []; else if (i >= 0) state.filters.splice(i, 1); else state.filters.push(f); paintFilters() }
   if (b.dataset.t) { state.types[b.dataset.t] = !state.types[b.dataset.t]; b.classList.toggle('on', state.types[b.dataset.t]) }
-  save(); render();
-  if (!playable(state.cur)) { const j = step(-1, 1); if (j >= 0) load(j, !audio.paused) } else highlight();
+  save(); render(); highlight();
 };
 $('moreBtn').onclick = () => { $('morePanel').hidden = !$('morePanel').hidden };
 $('optNee').checked = state.nee;
@@ -869,6 +871,7 @@ function show(songs, src, at){
   paintFilters();
   document.querySelectorAll('#chips [data-t]').forEach(x => x.classList.toggle('on', !!state.types[x.dataset.t]));
   render();
+  if (!state.ctx || !state.ctx.types) state.ctx = view();
   const i = playable(state.cur) ? state.cur : step(-1, 1);
   load(Math.max(0, i), false);
 }
